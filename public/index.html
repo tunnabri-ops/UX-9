@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UX-9 Studio</title>
+<style>
+  :root { color-scheme: light dark; --border: #8884; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; line-height: 1.5; }
+  header { padding: 20px 24px 8px; }
+  header h1 { margin: 0; font-size: 24px; }
+  header p { margin: 4px 0 0; opacity: 0.75; }
+  main { display: grid; grid-template-columns: 300px 1fr; gap: 24px; padding: 16px 24px 32px; align-items: start; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  fieldset { border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 0 0 16px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
+  label:first-of-type { margin-top: 0; }
+  select, input, textarea { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 8px; font: inherit; background: transparent; color: inherit; }
+  textarea { min-height: 120px; font-family: ui-monospace, monospace; font-size: 12px; }
+  button { margin-top: 16px; width: 100%; padding: 10px; border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; background: #2563eb; color: #fff; }
+  button.secondary { background: transparent; color: inherit; border: 1px solid var(--border); }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+  .swatch { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 12px; }
+  .swatch .chip { height: 44px; }
+  .swatch .meta { padding: 6px 8px; font-family: ui-monospace, monospace; }
+  pre { border: 1px solid var(--border); border-radius: 12px; padding: 16px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+  .error { color: #c81e1e; font-weight: 600; }
+  h2 { font-size: 16px; margin: 20px 0 10px; }
+  h2:first-child { margin-top: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>UX-9 Studio</h1>
+  <p>Deterministic design-system recommendations with WCAG-checked contrast. Runs locally; nothing leaves this machine.</p>
+</header>
+<main>
+  <div>
+    <fieldset>
+      <legend>Brief</legend>
+      <label for="productType">Product type</label>
+      <select id="productType"></select>
+      <label for="audience">Audience</label>
+      <select id="audience"></select>
+      <label for="tone">Tone</label>
+      <select id="tone"></select>
+      <label for="density">Density</label>
+      <select id="density"></select>
+      <label for="mode">Mode</label>
+      <select id="mode"></select>
+      <label for="brandColor">Brand colour (optional)</label>
+      <input id="brandColor" type="text" placeholder="#2563eb" autocomplete="off">
+      <label for="format">Export format</label>
+      <select id="format">
+        <option value="summary">Summary</option>
+        <option value="css">CSS variables</option>
+        <option value="json">Token JSON</option>
+        <option value="tailwind">Tailwind config</option>
+        <option value="design-md">DESIGN.md</option>
+      </select>
+      <button id="recommend" type="button">Recommend</button>
+    </fieldset>
+    <fieldset>
+      <legend>Audit tokens</legend>
+      <label for="tokens">Token JSON</label>
+      <textarea id="tokens" spellcheck="false" placeholder='{"color":{"primary":"#2563eb","background":"#ffffff","text":"#111827"}}'></textarea>
+      <button id="audit" class="secondary" type="button">Audit</button>
+    </fieldset>
+  </div>
+  <div>
+    <p id="error" class="error" role="alert"></p>
+    <h2>Palette</h2>
+    <div id="swatches" class="swatches"></div>
+    <h2>Output</h2>
+    <pre id="output">Choose a brief and press Recommend.</pre>
+  </div>
+</main>
+<script>
+  const OPTIONS = {
+    productType: ['dashboard','landing','ecommerce','mobile-app','blog','portfolio','saas','admin','documentation','marketing'],
+    audience: ['general','developers','enterprise','consumers','students','creators'],
+    tone: ['professional','playful','bold','minimal','elegant','friendly'],
+    density: ['compact','comfortable','spacious'],
+    mode: ['light','dark'],
+  };
+  for (const [id, values] of Object.entries(OPTIONS)) {
+    const select = document.getElementById(id);
+    for (const value of values) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = value;
+      select.appendChild(option);
+    }
+  }
+  document.getElementById('productType').value = 'saas';
+  document.getElementById('density').value = 'comfortable';
+
+  const errorBox = document.getElementById('error');
+  const output = document.getElementById('output');
+
+  async function post(path, body) {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || ('Request failed: ' + response.status));
+    return data;
+  }
+
+  document.getElementById('recommend').addEventListener('click', async () => {
+    errorBox.textContent = '';
+    const brief = { format: document.getElementById('format').value };
+    for (const id of Object.keys(OPTIONS)) brief[id] = document.getElementById(id).value;
+    const brand = document.getElementById('brandColor').value.trim();
+    if (brand) brief.brandColor = brand;
+    try {
+      const data = await post('/api/recommend', brief);
+      const swatches = document.getElementById('swatches');
+      swatches.textContent = '';
+      for (const [name, hex] of Object.entries(data.recommendation.palette.colors)) {
+        const card = document.createElement('div');
+        card.className = 'swatch';
+        const chip = document.createElement('div');
+        chip.className = 'chip';
+        chip.style.background = hex;
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = name + ' ' + hex;
+        card.append(chip, meta);
+        swatches.appendChild(card);
+      }
+      output.textContent = data.output;
+    } catch (error) {
+      errorBox.textContent = error.message;
+    }
+  });
+
+  document.getElementById('audit').addEventListener('click', async () => {
+    errorBox.textContent = '';
+    try {
+      const tokens = JSON.parse(document.getElementById('tokens').value || '{}');
+      const data = await post('/api/audit', { tokens });
+      output.textContent = JSON.stringify(data.audit, null, 2);
+    } catch (error) {
+      errorBox.textContent = error.message;
+    }
+  });
+</script>
+</body>
+</html>
